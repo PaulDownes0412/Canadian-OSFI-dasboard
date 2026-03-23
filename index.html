@@ -630,18 +630,19 @@ function renderProfitDrivers() {
     tbody.appendChild(tr);
   });
 
-  // Add a total row at the bottom
-  const totals = components.map(component => {
-    return component.itemKeys.reduce((sum, itemKey) => {
-      const item = PROFIT_DRIVERS.find(i => i.key === itemKey);
-      return sum + (item ? (getV(item, 'cy') ?? 0) : 0);
-    }, 0);
+  // Add a total row at the bottom — sum each year column across all components
+  let grandTotal20012 = 0, grandTotal20013 = 0, grandTotal20016 = 0, grandTotal20017 = 0;
+  components.forEach(component => {
+    const [k0, k1, k2, k3] = component.itemKeys;
+    const i0 = PROFIT_DRIVERS.find(i => i.key === k0);
+    const i1 = PROFIT_DRIVERS.find(i => i.key === k1);
+    const i2 = PROFIT_DRIVERS.find(i => i.key === k2);
+    const i3 = PROFIT_DRIVERS.find(i => i.key === k3);
+    grandTotal20012 += i0 ? (getV(i0, 'cy') ?? 0) : 0;
+    grandTotal20013 += i1 ? (getV(i1, 'cy') ?? 0) : 0;
+    grandTotal20016 += i2 ? (getV(i2, 'cy') ?? 0) : 0;
+    grandTotal20017 += i3 ? (getV(i3, 'cy') ?? 0) : 0;
   });
-
-  const grandTotal20012 = totals[0];
-  const grandTotal20013 = totals[1];
-  const grandTotal20016 = totals[2];
-  const grandTotal20017 = totals[3];
   const grandTotal = grandTotal20012 + grandTotal20013 + grandTotal20016 + grandTotal20017;
 
   const trTotal = document.createElement('tr');
