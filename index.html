@@ -428,7 +428,7 @@ function initDashboard(filename) {
   }
 
   const quarters = Object.keys(fileData.data).sort().reverse();
-  if (quarters.length < 2) {
+  if (quarters.length < 1) {
     alert('File contains only ' + quarters.length + ' quarter(s): ' + quarters.join(', ') + '. Please re-run osfi_fetch_data.py and select two different quarters.');
     setStatus('File needs at least 2 quarters.');
     return;
@@ -443,7 +443,7 @@ function initDashboard(filename) {
     pyEl.appendChild(new Option(q, q));
   });
   cyEl.value = fileData.cy || quarters[0];
-  pyEl.value = fileData.py || quarters[1];
+  pyEl.value = fileData.py || quarters[0];
 
   document.getElementById('dataInfo').classList.add('visible');
   document.getElementById('dataInfoText').textContent = filename + '  (' + quarters.join(', ') + ')';
@@ -504,7 +504,7 @@ function getV(item, period) {
     return netInv - invRet;
   }
 
-  const q = period === 'cy' ? cyQ : pyQ;
+  const q = cyQ;
   const values = fileData.data?.[q]?.[activeComp]?.values;
   if (!values) return null;
 
