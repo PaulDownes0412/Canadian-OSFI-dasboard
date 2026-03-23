@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OSFI — Canadian Life Insurance P&L Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --navy:      #0d1f35;
+    --navy-mid:  #1a3352;
+    --navy-soft: #243f63;
+    --teal:      #0e9f8e;
+    --teal-soft: #12b5a2;
+    --gold:      #e8a630;
+    --red:       #c8102e;
+    --bg:        #f4f7fb;
+    --card:      #ffffff;
+    --text:      #0d1f35;
+    --muted:     #64748b;
+    --border:    #e2e8f0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); font-size: 13px; min-height: 100vh; }
+
+  /* Header */
+  header {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--navy-soft) 100%);
+    color: white; position: relative; overflow: hidden;
+  }
+  header::before {
+    content:''; position:absolute; top:-40px; right:-40px;
+    width:220px; height:220px; border-radius:50%;
+    background:rgba(14,159,142,0.12); pointer-events:none;
+  }
+  .header-inner {
+    position:relative; z-index:1;
+    padding:1.4rem 2rem 1.2rem;
+    display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:1rem;
+  }
+  .header-title h1 {
+    font-family:'DM Serif Display',serif; font-size:1.5rem;
+    font-weight:400; color:white;
+  }
+  .header-title p { font-size:0.75rem; color:rgba(255,255,255,0.6); margin-top:3px; }
+
+  .header-controls { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
+  .ctrl-group { display:flex; flex-direction:column; gap:3px; }
+  .ctrl-group label { font-size:0.6rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:rgba(255,255,255,0.5); }
+
+  .data-info {
+    background:rgba(14,159,142,0.2); border:1px solid rgba(14,159,142,0.4);
+    border-radius:6px; padding:6px 12px;
+    font-size:0.72rem; color:rgba(255,255,255,0.85);
+    display:none; align-items:center; gap:6px;
+  }
+  .data-info.visible { display:flex; }
+
+  .load-btn {
+    padding:8px 16px; background:rgba(255,255,255,0.15);
+    color:white; border:1px solid rgba(255,255,255,0.3);
+    border-radius:6px; font-family:'DM Sans',sans-serif;
+    font-size:12px; font-weight:600; cursor:pointer;
+    transition:background 0.15s; white-space:nowrap; align-self:flex-end;
+  }
+  .load-btn:hover { background:rgba(255,255,255,0.25); }
+
+  .status-bar {
+    background:rgba(0,0,0,0.25); padding:6px 2rem;
+    font-size:0.7rem; color:rgba(255,255,255,0.6);
+    display:flex; align-items:center; gap:8px; min-height:28px;
+  }
+  .spinner {
+    display:inline-block; width:11px; height:11px;
+    border:2px solid rgba(255,255,255,0.2);
+    border-top-color:var(--teal); border-radius:50%;
+    animation:spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* Main */
+  main { max-width:1400px; margin:0 auto; padding:1.5rem; }
+
+  /* KPI cards */
+  .kpi-grid {
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(195px,1fr));
+    gap:12px; margin-bottom:1.5rem;
+  }
+  .kpi-card {
+    background:var(--card); border-radius:10px; padding:1rem 1.2rem;
+    box-shadow:0 1px 3px rgba(0,0,0,0.07);
+    border-left:3px solid var(--border);
+    transition:transform 0.15s,box-shadow 0.15s;
+    animation:fadeUp 0.4s ease both;
+  }
+  .kpi-card:hover { transform:translateY(-2px); box-shadow:0 4px 12px rgba(0,0,0,0.1); }
+  .kpi-card.c-teal  { border-left-color:var(--teal); }
+  .kpi-card.c-navy  { border-left-color:var(--navy-mid); }
+  .kpi-card.c-gold  { border-left-color:var(--gold); }
+  .kpi-card.c-red   { border-left-color:var(--red); }
+  .kpi-label { font-size:0.63rem; font-weight:600; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); margin-bottom:6px; }
+  .kpi-value { font-family:'DM Mono',monospace; font-size:1.2rem; font-weight:500; line-height:1; }
+  .kpi-value.neg { color:var(--red); }
+  .kpi-delta { margin-top:5px; font-size:0.68rem; font-weight:600; display:flex; align-items:center; gap:3px; }
+  .kpi-delta.up   { color:var(--teal); }
+  .kpi-delta.dn   { color:var(--red); }
+  .kpi-delta.flat { color:var(--muted); }
+  .kpi-py { font-size:0.62rem; color:var(--muted); margin-top:2px; }
+
+  /* Section cards */
+  .section-card {
+    background:var(--card); border-radius:12px; padding:1.4rem 1.6rem;
+    box-shadow:0 1px 3px rgba(0,0,0,0.07); margin-bottom:1.5rem;
+    animation:fadeUp 0.5s ease both;
+  }
+  .section-header {
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-bottom:1.2rem; padding-bottom:0.7rem; border-bottom:1px solid var(--border);
+  }
+  .section-header h2 { font-family:'DM Serif Display',serif; font-size:1rem; font-weight:400; color:var(--navy); }
+  .section-header span { font-size:0.68rem; color:var(--muted); }
+
+  /* Charts */
+  .charts-grid { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; margin-bottom:1.5rem; }
+  @media(max-width:900px){.charts-grid{grid-template-columns:1fr;}}
+  .chart-wrap { position:relative; height:300px; }
+
+  /* Company tabs */
+  .tab-row { display:flex; gap:6px; margin-bottom:1rem; flex-wrap:wrap; }
+  .tab-btn {
+    padding:5px 14px; border-radius:20px; border:1px solid var(--border);
+    background:white; color:var(--muted); font-size:0.72rem; font-weight:600;
+    cursor:pointer; transition:all 0.15s; font-family:'DM Sans',sans-serif;
+  }
+  .tab-btn.active { background:var(--navy); color:white; border-color:var(--navy); }
+  .tab-btn:hover:not(.active) { border-color:var(--navy); color:var(--navy); }
+
+  /* Table */
+  .table-scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:0.78rem; }
+  thead tr { background:var(--navy); color:white; }
+  th { padding:9px 14px; text-align:left; font-weight:600; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.06em; white-space:nowrap; }
+  th.num { text-align:right; }
+  td { padding:8px 14px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:#f8fafc; }
+  tr.sub td { background:#f1f5f9; font-weight:600; }
+  tr.tot td { background:var(--navy); color:white; font-weight:700; }
+  .num { text-align:right; font-family:'DM Mono',monospace; font-size:0.75rem; }
+  .ppos { color:var(--teal); font-weight:700; }
+  .pneg { color:var(--red);  font-weight:700; }
+  .pflat { color:var(--muted); }
+
+  /* Placeholder */
+  #dashboard { display:none; }
+  #placeholder { text-align:center; padding:5rem 2rem; color:var(--muted); }
+  #placeholder .big { font-family:'DM Serif Display',serif; font-size:1.4rem; color:var(--navy-mid); margin-bottom:0.8rem; }
+  #placeholder .steps { display:inline-block; text-align:left; margin-top:1rem; }
+  #placeholder .steps li { margin:6px 0; font-size:0.82rem; }
+  code { background:#e2e8f0; padding:2px 6px; border-radius:4px; font-size:0.8rem; font-family:'DM Mono',monospace; }
+
+  @keyframes fadeUp { from{opacity:0;transform:translateY(12px);} to{opacity:1;transform:translateY(0);} }
+
+  footer { text-align:center; padding:1.2rem; font-size:0.68rem; color:var(--muted); }
+  footer a { color:var(--navy); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="header-title">
+      <h1>Canadian Life Insurance — P&amp;L Dashboard</h1>
+      <p>OSFI LF1 Return &nbsp;|&nbsp; Income Statement Analysis &nbsp;|&nbsp; CY vs PY</p>
+    </div>
+    <div class="header-controls">
+      <div class="data-info" id="dataInfo">
+        📂 <span id="dataInfoText"></span>
+      </div>
+      <label class="load-btn" style="cursor:pointer;">
+        📂 Load Data File
+        <input type="file" id="fileInput" accept=".json" 
+               style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;z-index:-1;"
+               onchange="onFileSelected(event)">
+      </label>
+    </div>
+  </div>
+  <div class="status-bar" id="statusBar">
+    Run <strong>osfi_fetch_data.py</strong> first, then click "Load Data File" to open the JSON it generates.
+  </div>
+</header>
+
+<main>
+  <div id="placeholder">
+    <div class="big">Two steps to get started</div>
+    <ol class="steps">
+      <li>Run the fetcher script in your terminal:<br><br>
+          <code>python osfi_fetch_data.py</code><br><br>
+          Select your CY and PY quarters when prompted.
+          It saves <code>osfi_dashboard_data.json</code> in the same folder.</li>
+      <br>
+      <li>Click <strong>"📂 Load Data File"</strong> in the top right,<br>
+          navigate to the JSON file, and select it.</li>
+    </ol>
+  </div>
+
+  <div id="dashboard">
+    <!-- Quarter selector (for switching after load) -->
+    <div class="section-card" style="padding:1rem 1.6rem; margin-bottom:1.2rem;">
+      <div style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+        <div class="ctrl-group" style="color:var(--muted);">
+          <label style="color:var(--muted); font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em;">Current Year Quarter</label>
+          <select id="cySelect" onchange="refreshView()" style="background:white;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 28px 6px 10px;font-size:12px;appearance:none;background-image:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22 viewBox=%220 0 10 10%22%3E%3Cpath fill=%22%236b7280%22 d=%22M5 7L1 3h8z%22/%3E%3C/svg%3E');background-repeat:no-repeat;background-position:right 8px center;min-width:130px;"></select>
+        </div>
+        <div class="ctrl-group">
+          <label style="color:var(--muted); font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.07em;">Prior Year Quarter</label>
+          <select id="pySelect" onchange="refreshView()" style="background:white;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 28px 6px 10px;font-size:12px;appearance:none;background-image:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22 viewBox=%220 0 10 10%22%3E%3Cpath fill=%22%236b7280%22 d=%22M5 7L1 3h8z%22/%3E%3C/svg%3E');background-repeat:no-repeat;background-position:right 8px center;min-width:130px;"></select>
+        </div>
+        <div style="font-size:0.72rem;color:var(--muted);padding-bottom:6px;">Switch between quarters available in the loaded file.</div>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="charts-grid">
+      <div class="section-card" style="padding-bottom:1.2rem">
+        <div class="section-header"><h2>Revenue &amp; Expenses</h2><span id="lbl1"></span></div>
+        <div class="chart-wrap"><canvas id="chartA"></canvas></div>
+      </div>
+      <div class="section-card" style="padding-bottom:1.2rem">
+        <div class="section-header"><h2>Key Results</h2><span id="lbl2"></span></div>
+        <div class="chart-wrap"><canvas id="chartB"></canvas></div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-header"><h2>Full P&amp;L Statement</h2><span id="lblTable"></span></div>
+      <div class="tab-row" id="tabs"></div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:38%">Line Item</th>
+              <th class="num" id="thCY">CY ($000s)</th>
+              <th class="num" id="thPY">PY ($000s)</th>
+              <th class="num">Change ($000s)</th>
+              <th class="num">% Change</th>
+            </tr>
+          </thead>
+          <tbody id="plBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-header"><h2>Profit Drivers</h2><span id="lblProfitDrivers"></span></div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:40%">Component</th>
+              <th class="num">20012 ($000s)</th>
+              <th class="num">20013 ($000s)</th>
+              <th class="num">20016 ($000s)</th>
+              <th class="num">20017 ($000s)</th>
+              <th class="num">Total ($000s)</th>
+            </tr>
+          </thead>
+          <tbody id="profitDriversBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Waterfall Chart -->
+    <div class="section-card" style="padding-bottom:1.4rem">
+      <div class="section-header">
+        <h2>Current Year P&amp;L Waterfall</h2>
+        <span id="lblWaterfall"></span>
+      </div>
+      <div style="position:relative;height:420px;">
+        <canvas id="chartWaterfall"></canvas>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  Data: <a href="https://open.canada.ca/data/en/dataset/1358284b-26e7-4c69-abd8-398d3da2c270" target="_blank">OSFI Life Insurance Companies — Open Government Canada</a>
+  &nbsp;|&nbsp; LF1 Return
+</footer>
+
+
+
+<script>
+const ITEMS = [
+  { key:'ins_rev',   label:'Total Insurance Revenue',                            cy:'P2002209901', py:'P2002209903', type:'revenue',  kpi:true,  kc:'c-teal' },
+  { key:'ins_exp',   label:'Insurance Service Expenses',                         cy:'P2002211001', py:'P2002211003', type:'expense',  kpi:false },
+  { key:'reins_exp', label:'Net Expenses from Reinsurance Contracts Held',       cy:'P2002212001', py:'P2002212003', type:'expense',  kpi:false },
+  { key:'ins_res',   label:'Insurance Service Result',                           cy:'P2002219901', py:'P2002219903', type:'subtotal', kpi:true,  kc:'c-navy', bold:true },
+  { key:'inv_ret',   label:'Investment Return',                                  cy:'P2002230001', py:'P2002230003', type:'revenue',  kpi:false },
+  { key:'net_fin',   label:'Net Finance Income / Mvmt in Investment Contract Liab', cy:null, py:null,              type:'other',   kpi:false, derived:true },
+  { key:'net_inv',   label:'Net Investment Result',                              cy:'P2002239901', py:'P2002239903', type:'subtotal', kpi:true,  kc:'c-gold', bold:true },
+  { key:'other',     label:'Other Income and Expenses',                          cy:'P2002243001', py:'P2002243003', type:'other',   kpi:false },
+  { key:'pre_tax',   label:'Profit (Loss) Before Taxes',                        cy:'P2002244001', py:'P2002244003', type:'subtotal', kpi:true,  kc:'c-gold', bold:true },
+  { key:'tax',       label:'Total Income Taxes',                                 cy:'P2002249901', py:'P2002249903', type:'expense',  kpi:false },
+  { key:'after_tax', label:'Profit (Loss) After Taxes',                         cy:'P2002251001', py:'P2002251003', type:'subtotal', kpi:false, bold:true },
+  { key:'net_inc',   label:'Net Income (Loss) for the Year',                    cy:'P2002299901', py:'P2002299903', type:'total',   kpi:true,  kc:'c-teal', bold:true },
+];
+
+//const PROFIT_DRIVERS = [
+  //{ key:'csm', label:'Profit released from Inforce Business (CSM)', dpaCodes:['P2001211029','P2001311029','P2001611029','P2001711029'] },
+  //{ key:'ra', label:'Profit released from Margins (RA)', dpaCodes:['P2001212029','P2001312029','P2001612029','P2001712029'] },
+  //{ key:'exp_gains', label:'Experience Gains', dpaCodes:['P2001213029','P2001313029','P2001613029','P2001713029'] },
+  //{ key:'new_business', label:'New Business Liabilities', dpaCodes:['P2001221029','P2001321029','P2001621029','P2001721029'] },
+  //{ key:'change_est', label:'Change In Estimates (Assumptions) to CSM', dpaCodes:['P2001223010','P2001323010','P2001623010','P2001723010','P2001223014','P2001323014','P2001623014','P2001723014','P2001223018','P2001323018','P2001623018','P2001723018'] },
+  //{ key:'change_est_bel_ra', label:'Change in Estimates (Assumptions) BEL/RA', dpaCodes:['P2001223002','P2001323002','P2001623002','P2001723002','P2001223006','P2001323006','P2001623006','P2001723006'] },
+  //{ key:'change_est_onerous', label:'Change in Estimates that result in onersous (net of reversals)', dpaCodes:['P2001224029','P2001324029','P2001624029','P2001724029'] },
+  //{ key:'non_paa_other', label:'Non-PAA Other', dpaCodes:['P2001235929','P2001335929','P2001635929','P2001735929','P2001214029','P2001314029','P2001614029','P2001714029'] },
+  //{ key:'non_paa_service', label:'Non-PAA Insurance Service Result', dpaCodes:['P2001239929','P2001339929','P2001639929','P2001739929'] },
+//];
+
+const PROFIT_DRIVERS = [
+  // 20012 group
+  { key:'csm_20012', label:'20012 - Profit released from Inforce Business (CSM)', dpaCodes:['P2001211029'] },
+  { key:'ra_20012', label:'20012 - Profit released from Margins (RA)', dpaCodes:['P2001212029'] },
+  { key:'exp_gains_20012', label:'20012 - Experience Gains', dpaCodes:['P2001213029'] },
+  { key:'new_business_20012', label:'20012 - New Business Liabilities', dpaCodes:['P2001221029'] },
+  { key:'change_est_20012', label:'20012 - Change In Estimates (Assumptions) to CSM', dpaCodes:['P2001223010','P2001223014','P2001223018'] },
+  { key:'change_est_bel_ra_20012', label:'20012 - Change in Estimates (Assumptions) BEL/RA', dpaCodes:['P2001223002','P2001223006'] },
+  { key:'change_est_onerous_20012', label:'20012 - Change in Estimates that result in onersous (net of reversals)', dpaCodes:['P2001224029'] },
+  { key:'non_paa_other_20012', label:'20012 - Non-PAA Other', dpaCodes:['P2001235929','P2001214029'] },
+ // { key:'non_paa_service_20012', label:'20012 - Non-PAA Insurance Service Result', dpaCodes:['P2001239929'] },
+
+  // 20013 group
+  { key:'csm_20013', label:'20013 - Profit released from Inforce Business (CSM)', dpaCodes:['P2001311029'] },
+  { key:'ra_20013', label:'20013 - Profit released from Margins (RA)', dpaCodes:['P2001312029'] },
+  { key:'exp_gains_20013', label:'20013 - Experience Gains', dpaCodes:['P2001313029'] },
+  { key:'new_business_20013', label:'20013 - New Business Liabilities', dpaCodes:['P2001321029'] },
+  { key:'change_est_20013', label:'20013 - Change In Estimates (Assumptions) to CSM', dpaCodes:['P2001323010','P2001323014','P2001323018'] },
+  { key:'change_est_bel_ra_20013', label:'20013 - Change in Estimates (Assumptions) BEL/RA', dpaCodes:['P2001323002','P2001323006'] },
+  { key:'change_est_onerous_20013', label:'20013 - Change in Estimates that result in onersous (net of reversals)', dpaCodes:['P2001324029'] },
+  { key:'non_paa_other_20013', label:'20013 - Non-PAA Other', dpaCodes:['P2001335929','P2001314029'] },
+ // { key:'non_paa_service_20013', label:'20013 - Non-PAA Insurance Service Result', dpaCodes:['P2001339929'] },
+
+  // 20016 group
+  { key:'csm_20016', label:'20016 - Profit released from Inforce Business (CSM)', dpaCodes:['P2001611029'] },
+  { key:'ra_20016', label:'20016 - Profit released from Margins (RA)', dpaCodes:['P2001612029'] },
+  { key:'exp_gains_20016', label:'20016 - Experience Gains', dpaCodes:['P2001613029'] },
+  { key:'new_business_20016', label:'20016 - New Business Liabilities', dpaCodes:['P2001621029'] },
+  { key:'change_est_20016', label:'20016 - Change In Estimates (Assumptions) to CSM', dpaCodes:['P2001623010','P2001623014','P2001623018'] },
+  { key:'change_est_bel_ra_20016', label:'20016 - Change in Estimates (Assumptions) BEL/RA', dpaCodes:['P2001623002','P2001623006'] },
+  { key:'change_est_onerous_20016', label:'20016 - Change in Estimates that result in onersous (net of reversals)', dpaCodes:['P2001624029'] },
+  { key:'non_paa_other_20016', label:'20016 - Non-PAA Other', dpaCodes:['P2001635929','P2001614029'] },
+ // { key:'non_paa_service_20016', label:'20016 - Non-PAA Insurance Service Result', dpaCodes:['P2001639929'] },
+
+  // 20017 group
+  { key:'csm_20017', label:'20017 - Profit released from Inforce Business (CSM)', dpaCodes:['P2001711029'] },
+  { key:'ra_20017', label:'20017 - Profit released from Margins (RA)', dpaCodes:['P2001712029'] },
+  { key:'exp_gains_20017', label:'20017 - Experience Gains', dpaCodes:['P2001713029'] },
+  { key:'new_business_20017', label:'20017 - New Business Liabilities', dpaCodes:['P2001721029'] },
+  { key:'change_est_20017', label:'20017 - Change In Estimates (Assumptions) to CSM', dpaCodes:['P2001723010','P2001723014','P2001723018'] },
+  { key:'change_est_bel_ra_20017', label:'20017 - Change in Estimates (Assumptions) BEL/RA', dpaCodes:['P2001723002','P2001723006'] },
+  { key:'change_est_onerous_20017', label:'20017 - Change in Estimates that result in onersous (net of reversals)', dpaCodes:['P2001724029'] },
+  { key:'non_paa_other_20017', label:'20017 - Non-PAA Other', dpaCodes:['P2001735929','P2001714029'] },
+ // { key:'non_paa_service_20017', label:'20017 - Non-PAA Insurance Service Result', dpaCodes:['P2001739929'] },
+];
+// Sum groups for explicit Profit Driver metrics
+const PROFIT_DRIVER_GROUPS = [
+  { key:'Profit_Driver_Exc_Seg_Funds', label:'Profit Driver Exc Seg Funds (20012)', itemKeys:['csm_20012','ra_20012','exp_gains_20012','new_business_20012','change_est_20012','change_est_bel_ra_20012','change_est_onerous_20012','non_paa_other_20012'] },
+  { key:'Profit_Driver_Seg_Funds', label:'Profit Driver Seg Funds (20013)', itemKeys:['csm_20013','ra_20013','exp_gains_20013','new_business_20013','change_est_20013','change_est_bel_ra_20013','change_est_onerous_20013','non_paa_other_20013'] },
+  { key:'Profit_Driver_Reins', label:'Profit Driver Reins (20016)', itemKeys:['csm_20016','ra_20016','exp_gains_20016','new_business_20016','change_est_20016','change_est_bel_ra_20016','change_est_onerous_20016','non_paa_other_20016'] },
+  { key:'Profit_Driver_Reins_Seg_Funds', label:'Profit Driver Reins Seg Funds (20017)', itemKeys:['csm_20017','ra_20017','exp_gains_20017','new_business_20017','change_est_20017','change_est_bel_ra_20017','change_est_onerous_20017','non_paa_other_20017'] },
+  { key:'Profit_Driver_CSM', label:'Profit Driver CSM Total (all groups)', itemKeys:['csm_20012','csm_20013','csm_20016','csm_20017'] },
+  { key:'Profit_Driver_RA', label:'Profit Driver RA Total (all groups)', itemKeys:['ra_20012','ra_20013','ra_20016','ra_20017'] },
+  { key:'Profit_Driver_Total', label:'Profit Driver Overall Total', itemKeys:['csm_20012','ra_20012','exp_gains_20012','new_business_20012','change_est_20012','change_est_bel_ra_20012','change_est_onerous_20012','non_paa_other_20012','csm_20013','ra_20013','exp_gains_20013','new_business_20013','change_est_20013','change_est_bel_ra_20013','change_est_onerous_20013','non_paa_other_20013','csm_20016','ra_20016','exp_gains_20016','new_business_20016','change_est_20016','change_est_bel_ra_20016','change_est_onerous_20016','non_paa_other_20016','csm_20017','ra_20017','exp_gains_20017','new_business_20017','change_est_20017','change_est_bel_ra_20017','change_est_onerous_20017','non_paa_other_20017'] },
+];
+let fileData   = null;   // parsed JSON from file
+let activeComp = null;
+let cyQ        = null;
+let pyQ        = null;
+let chartA_inst = null;
+let chartB_inst = null;
+let chartWF_inst = null;
+
+// ── File loading ──────────────────────────────────────────────────────────────
+
+
+function onFileSelected(e) {
+  const file = e.target.files[0];
+  if (!file) {
+    alert('No file selected.');
+    return;
+  }
+
+  setStatus('Reading file: ' + file.name + '...', true);
+
+  const reader = new FileReader();
+
+  reader.onload = function(ev) {
+    try {
+      const raw = ev.target.result;
+      fileData = JSON.parse(raw);
+      // Reset input AFTER read is complete
+      e.target.value = '';
+      initDashboard(file.name);
+    } catch(err) {
+      alert('Error parsing JSON file: ' + err.message);
+      setStatus('Error: ' + err.message);
+    }
+  };
+
+  reader.onerror = function() {
+    alert('FileReader error — could not read the file.');
+    setStatus('FileReader error.');
+  };
+
+  reader.readAsText(file);
+}
+
+function initDashboard(filename) {
+  if (!fileData || !fileData.data) {
+    alert('File loaded but has no "data" key. Make sure you selected the osfi_dashboard_data.json file generated by the Python script.');
+    setStatus('Invalid file format.');
+    return;
+  }
+
+  const quarters = Object.keys(fileData.data).sort().reverse();
+  if (quarters.length < 2) {
+    alert('File contains only ' + quarters.length + ' quarter(s): ' + quarters.join(', ') + '. Please re-run osfi_fetch_data.py and select two different quarters.');
+    setStatus('File needs at least 2 quarters.');
+    return;
+  }
+
+  // Populate quarter selectors
+  const cyEl = document.getElementById('cySelect');
+  const pyEl = document.getElementById('pySelect');
+  cyEl.innerHTML = pyEl.innerHTML = '';
+  quarters.forEach(q => {
+    cyEl.appendChild(new Option(q, q));
+    pyEl.appendChild(new Option(q, q));
+  });
+  cyEl.value = fileData.cy || quarters[0];
+  pyEl.value = fileData.py || quarters[1];
+
+  document.getElementById('dataInfo').classList.add('visible');
+  document.getElementById('dataInfoText').textContent = filename + '  (' + quarters.join(', ') + ')';
+
+  refreshView();
+  document.getElementById('dashboard').style.display   = 'block';
+  document.getElementById('placeholder').style.display = 'none';
+}
+
+function refreshView() {
+  cyQ = document.getElementById('cySelect').value;
+  pyQ = document.getElementById('pySelect').value;
+
+  if (cyQ === pyQ) {
+    setStatus('⚠ CY and PY are the same quarter — please select different ones.');
+    return;
+  }
+
+  // Collect all companies from both quarters
+  const cyData = fileData.data[cyQ] || {};
+  const pyData = fileData.data[pyQ] || {};
+  const allIds = new Set([...Object.keys(cyData), ...Object.keys(pyData)]);
+
+  const compList = [...allIds].map(id => ({
+    id,
+    name: (cyData[id] || pyData[id] || {}).name || id
+  })).sort((a, b) => {
+    const AGG = ['Total Canadian Life Companies', 'Total Foreign Life Companies'];
+    const ai = AGG.indexOf(a.name), bi = AGG.indexOf(b.name);
+    if (ai >= 0 && bi < 0) return -1;
+    if (bi >= 0 && ai < 0) return  1;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (!activeComp || !allIds.has(activeComp)) activeComp = compList[0]?.id;
+
+  buildTabs(compList);
+  renderAll();
+
+  document.getElementById('thCY').textContent    = cyQ + ' ($000s)';
+  document.getElementById('thPY').textContent    = pyQ + ' ($000s)';
+  document.getElementById('lbl1').textContent    = cyQ + ' vs ' + pyQ;
+  document.getElementById('lbl2').textContent    = cyQ + ' vs ' + pyQ;
+  document.getElementById('lblTable').textContent = cyQ + ' vs ' + pyQ;
+
+  const total = Object.values(cyData).length;
+  setStatus('✓ Showing ' + cyQ + ' vs ' + pyQ + ' — ' + total + ' companies loaded');
+}
+
+// ── Get value ─────────────────────────────────────────────────────────────────
+function getV(item, period) {
+  // Derived: Net Finance Income = Net Investment Result - Investment Return
+  if (item.derived) {
+    const netInv = getV(ITEMS.find(i => i.key === 'net_inv'), period);
+    const invRet = getV(ITEMS.find(i => i.key === 'inv_ret'), period);
+    if (netInv == null || invRet == null) return null;
+    return netInv - invRet;
+  }
+
+  const q = period === 'cy' ? cyQ : pyQ;
+  const values = fileData.data?.[q]?.[activeComp]?.values;
+  if (!values) return null;
+
+  if (item.dpaCodes) {
+    let sum = 0;
+    let found = false;
+    for (const dpa of item.dpaCodes) {
+      const v = values[dpa];
+      if (v != null && !isNaN(v)) {
+        sum += Number(v);
+        found = true;
+      }
+    }
+    return found ? sum : null;
+  }
+
+  const dpa = item[period];
+  if (!dpa) return null;
+  return values[dpa] ?? null;
+}
+
+// ── Formatting ────────────────────────────────────────────────────────────────
+function fmt(n, short) {
+  if (n == null || isNaN(n)) return '—';
+  if (short) {
+    if (Math.abs(n) >= 1e6) return (n/1e6).toFixed(1)+'B';
+    if (Math.abs(n) >= 1e3) return (n/1e3).toFixed(0)+'M';
+    return n.toFixed(0)+'K';
+  }
+  return Number(n).toLocaleString('en-CA', {maximumFractionDigits:0});
+}
+function pct(cy, py) {
+  if (py == null || py === 0 || cy == null) return {txt:'—', cls:'pflat', arrow:'—'};
+  const p = ((cy - py) / Math.abs(py)) * 100;
+  return {
+    txt:   (p >= 0 ? '+' : '') + p.toFixed(1) + '%',
+    cls:   p > 0.5 ? 'ppos' : p < -0.5 ? 'pneg' : 'pflat',
+    arrow: p > 0.5 ? '▲' : p < -0.5 ? '▼' : '—',
+  };
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function buildTabs(compList) {
+  const row = document.getElementById('tabs');
+  row.innerHTML = '';
+  compList.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'tab-btn' + (c.id === activeComp ? ' active' : '');
+    b.textContent = c.name.replace('Total ','').replace(' Companies','');
+    b.onclick = () => {
+      activeComp = c.id;
+      document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      renderAll();
+    };
+    row.appendChild(b);
+  });
+}
+
+function renderAll() { renderKPIs(); renderCharts(); renderTable(); renderProfitDrivers(); renderWaterfall(); }
+
+// ── Profit Drivers ───────────────────────────────────────────────────────────
+function getGroupV(group, period) {
+  let sum = 0;
+  let found = false;
+  for (const key of group.itemKeys) {
+    const item = PROFIT_DRIVERS.find(i => i.key === key);
+    if (!item) continue;
+    const v = getV(item, period);
+    if (v != null && !isNaN(v)) {
+      sum += Number(v);
+      found = true;
+    }
+  }
+  return found ? sum : null;
+}
+
+function renderProfitDrivers() {
+  const tbody = document.getElementById('profitDriversBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  console.log('=== PROFIT DRIVERS DEBUG ===');
+  console.log('cyQ:', cyQ);
+  console.log('activeComp:', activeComp);
+  console.log('Data available:', fileData?.data?.[cyQ]?.[activeComp] ? 'YES' : 'NO');
+
+  // Define the components we want to show as rows
+  const components = [
+    { key: 'csm', label: 'CSM', itemKeys: ['csm_20012', 'csm_20013', 'csm_20016', 'csm_20017'] },
+    { key: 'ra', label: 'RA', itemKeys: ['ra_20012', 'ra_20013', 'ra_20016', 'ra_20017'] },
+    { key: 'exp_gains', label: 'Exp Gains', itemKeys: ['exp_gains_20012', 'exp_gains_20013', 'exp_gains_20016', 'exp_gains_20017'] },
+    { key: 'new_business', label: 'New Business', itemKeys: ['new_business_20012', 'new_business_20013', 'new_business_20016', 'new_business_20017'] },
+    { key: 'change_est', label: 'Change Est', itemKeys: ['change_est_20012', 'change_est_20013', 'change_est_20016', 'change_est_20017'] },
+    { key: 'change_est_bel_ra', label: 'Change Est BEL/RA', itemKeys: ['change_est_bel_ra_20012', 'change_est_bel_ra_20013', 'change_est_bel_ra_20016', 'change_est_bel_ra_20017'] },
+    { key: 'change_onerous', label: 'Change Onerous', itemKeys: ['change_est_onerous_20012', 'change_est_onerous_20013', 'change_est_onerous_20016', 'change_est_onerous_20017'] },
+    { key: 'other', label: 'Other', itemKeys: ['non_paa_other_20012', 'non_paa_other_20013', 'non_paa_other_20016', 'non_paa_other_20017'] },
+  ];
+
+  components.forEach(component => {
+    const values = component.itemKeys.map(itemKey => {
+      const item = PROFIT_DRIVERS.find(i => i.key === itemKey);
+      return item ? getV(item, 'cy') : null;
+    });
+
+    // Calculate totals for each year group and overall total
+    const val20012 = values[0] ?? 0;
+    const val20013 = values[1] ?? 0;
+    const val20016 = values[2] ?? 0;
+    const val20017 = values[3] ?? 0;
+    const total = val20012 + val20013 + val20016 + val20017;
+
+    console.log(`${component.label}: 20012=${val20012}, 20013=${val20013}, 20016=${val20016}, 20017=${val20017}, Total=${total}`);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${component.label}</td>
+      <td class="num">${fmt(val20012)}</td>
+      <td class="num">${fmt(val20013)}</td>
+      <td class="num">${fmt(val20016)}</td>
+      <td class="num">${fmt(val20017)}</td>
+      <td class="num"><strong>${fmt(total)}</strong></td>`;
+    tbody.appendChild(tr);
+  });
+
+  // Add a total row at the bottom
+  const totals = components.map(component => {
+    return component.itemKeys.reduce((sum, itemKey) => {
+      const item = PROFIT_DRIVERS.find(i => i.key === itemKey);
+      return sum + (item ? (getV(item, 'cy') ?? 0) : 0);
+    }, 0);
+  });
+
+  const grandTotal20012 = totals[0];
+  const grandTotal20013 = totals[1];
+  const grandTotal20016 = totals[2];
+  const grandTotal20017 = totals[3];
+  const grandTotal = grandTotal20012 + grandTotal20013 + grandTotal20016 + grandTotal20017;
+
+  const trTotal = document.createElement('tr');
+  trTotal.className = 'tot';
+  trTotal.innerHTML = `
+    <td><strong>Total</strong></td>
+    <td class="num"><strong>${fmt(grandTotal20012)}</strong></td>
+    <td class="num"><strong>${fmt(grandTotal20013)}</strong></td>
+    <td class="num"><strong>${fmt(grandTotal20016)}</strong></td>
+    <td class="num"><strong>${fmt(grandTotal20017)}</strong></td>
+    <td class="num"><strong>${fmt(grandTotal)}</strong></td>`;
+  tbody.appendChild(trTotal);
+
+  console.log('Grand Totals: 20012=', grandTotal20012, '20013=', grandTotal20013, '20016=', grandTotal20016, '20017=', grandTotal20017, 'Overall=', grandTotal);
+  console.log('=========================');
+}
+
+// ── KPI cards ─────────────────────────────────────────────────────────────────
+function renderKPIs() {
+  const grid = document.getElementById('kpiGrid');
+  grid.innerHTML = '';
+  ITEMS.filter(i => i.kpi).forEach((item, idx) => {
+    const cy = getV(item,'cy'), py = getV(item,'py');
+    const p  = pct(cy, py);
+    const d  = document.createElement('div');
+    d.className = 'kpi-card ' + (item.kc||'');
+    d.style.animationDelay = (idx * 0.07) + 's';
+    d.innerHTML = `
+      <div class="kpi-label">${item.label}</div>
+      <div class="kpi-value ${cy!=null&&cy<0?'neg':''}">${fmt(cy,true)}</div>
+      <div class="kpi-delta ${p.cls}">${p.arrow} ${p.txt} vs PY</div>
+      <div class="kpi-py">PY: ${fmt(py,true)}</div>`;
+    grid.appendChild(d);
+  });
+}
+
+// ── Charts ────────────────────────────────────────────────────────────────────
+function renderCharts() {
+  // Chart A — Revenue & Expenses
+  const aItems = ITEMS.filter(i => ['revenue','expense'].includes(i.type));
+  if (chartA_inst) chartA_inst.destroy();
+  chartA_inst = new Chart(document.getElementById('chartA').getContext('2d'), {
+    type:'bar',
+    data:{
+      labels: aItems.map(i => shortLabel(i.label)),
+      datasets:[
+        {label:cyQ, data:aItems.map(i=>getV(i,'cy')??0), backgroundColor:'#1a3352cc', borderRadius:4, borderSkipped:false},
+        {label:pyQ, data:aItems.map(i=>getV(i,'py')??0), backgroundColor:'#0e9f8e66', borderRadius:4, borderSkipped:false},
+      ]
+    },
+    options: chartOpts()
+  });
+
+  // Chart B — Key results (subtotals + total)
+  const bItems = ITEMS.filter(i => i.type==='subtotal'||i.type==='total');
+  const bCY    = bItems.map(i=>getV(i,'cy')??0);
+  const bPY    = bItems.map(i=>getV(i,'py')??0);
+  if (chartB_inst) chartB_inst.destroy();
+  chartB_inst = new Chart(document.getElementById('chartB').getContext('2d'), {
+    type:'bar',
+    data:{
+      labels: bItems.map(i=>shortLabel(i.label)),
+      datasets:[
+        {label:cyQ, data:bCY, backgroundColor:bCY.map(v=>v>=0?'#1a3352cc':'#c8102ecc'), borderRadius:4, borderSkipped:false},
+        {label:pyQ, data:bPY, backgroundColor:bPY.map(v=>v>=0?'#0e9f8e66':'#e5334e55'), borderRadius:4, borderSkipped:false},
+      ]
+    },
+    options: chartOpts()
+  });
+}
+
+function chartOpts() {
+  return {
+    responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{ position:'top', labels:{ font:{family:'DM Sans',size:11}, boxWidth:12 } },
+      tooltip:{ callbacks:{ label: c => ' '+c.dataset.label+': '+fmt(c.raw) } }
+    },
+    scales:{
+      x:{ ticks:{font:{family:'DM Sans',size:10},maxRotation:30}, grid:{display:false} },
+      y:{ ticks:{font:{family:'DM Mono',size:10},callback:v=>fmt(v,true)}, grid:{color:'#f1f5f9'} }
+    }
+  };
+}
+
+// ── Table ─────────────────────────────────────────────────────────────────────
+function renderTable() {
+  const tbody = document.getElementById('plBody');
+  tbody.innerHTML = '';
+  ITEMS.forEach(item => {
+    const cy  = getV(item,'cy');
+    const py  = getV(item,'py');
+    const chg = (cy!=null&&py!=null) ? cy-py : null;
+    const p   = pct(cy,py);
+    const tr  = document.createElement('tr');
+    if (item.type==='total')    tr.className='tot';
+    else if (item.type==='subtotal') tr.className='sub';
+    tr.innerHTML = `
+      <td style="${item.bold?'font-weight:600':''}">${item.label}</td>
+      <td class="num">${fmt(cy)}</td>
+      <td class="num">${fmt(py)}</td>
+      <td class="num">${fmt(chg)}</td>
+      <td class="num"><span class="${item.type==='total'?'':p.cls}">${p.txt}</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function shortLabel(s) {
+  const m = {
+    'Total Insurance Revenue':'Insurance Revenue',
+    'Insurance Service Expenses':'Service Expenses',
+    'Net Expenses from Reinsurance Contracts Held':'Reinsurance Exp.',
+    'Insurance Service Result':'Insurance Result',
+    'Investment Return':'Investment Return',
+    'Net Investment Result':'Net Investment',
+    'Other Income and Expenses':'Other Inc./Exp.',
+    'Profit (Loss) Before Taxes':'Pre-Tax Profit',
+    'Total Income Taxes':'Income Taxes',
+    'Profit (Loss) After Taxes':'After-Tax Profit',
+    'Net Income (Loss) for the Year':'Net Income',
+  };
+  return m[s]||s;
+}
+
+function setStatus(msg, spin) {
+  document.getElementById('statusBar').innerHTML =
+    (spin?'<span class="spinner"></span> ':'')+msg;
+}
+
+// ── Waterfall Chart ───────────────────────────────────────────────────────────
+function renderWaterfall() {
+  if (chartWF_inst) chartWF_inst.destroy();
+
+  // Waterfall steps:
+  // 1. Insurance Revenue          (positive bar from 0)
+  // 2. Insurance Service Expenses (negative — reduces revenue)
+  // 3. Net Reinsurance Expenses   (negative)
+  // 4. = Insurance Service Result (running subtotal — connector)
+  // 5. Net Investment Result      (positive or negative movement)
+  // 6. Other Income & Expenses    (positive or negative movement)
+  // 7. = Pre-Tax Profit           (final subtotal)
+
+  const ins_rev   = getV(ITEMS.find(i=>i.key==='ins_rev'),   'cy') ?? 0;
+  const ins_exp   = getV(ITEMS.find(i=>i.key==='ins_exp'),   'cy') ?? 0;
+  const reins_exp = getV(ITEMS.find(i=>i.key==='reins_exp'), 'cy') ?? 0;
+  const ins_res   = getV(ITEMS.find(i=>i.key==='ins_res'),   'cy') ?? 0;
+  const net_inv   = getV(ITEMS.find(i=>i.key==='net_inv'),   'cy') ?? 0;
+  const other     = getV(ITEMS.find(i=>i.key==='other'),     'cy') ?? 0;
+  const pre_tax   = getV(ITEMS.find(i=>i.key==='pre_tax'),   'cy') ?? 0;
+
+  // For a waterfall we need: [float_base, bar_value] per segment
+  // Subtotals sit on the axis (base=0, value=subtotal)
+  // Movements float from the previous running total
+
+  const steps = [
+    { label: `Insurance
+Revenue`,         base: 0,                          value: ins_rev,           isTotal: false, isPositive: ins_rev >= 0 },
+    { label: `Insurance
+Service Exp.`,     base: ins_rev,                    value: -ins_exp,          isTotal: false, isPositive: false },  // reduction
+    { label: `Net Reinsurance
+Exp.`,       base: ins_rev - ins_exp,          value: -reins_exp,        isTotal: false, isPositive: false },  // reduction
+    { label: `Insurance
+Service Result`,   base: 0,                          value: ins_res,           isTotal: true,  isPositive: ins_res >= 0 },
+    { label: `Net Investment
+Result`,      base: ins_res,                    value: net_inv,           isTotal: false, isPositive: net_inv >= 0 },
+    { label: `Other Income
+& Expenses`,    base: ins_res + net_inv,          value: other,             isTotal: false, isPositive: other >= 0 },
+    { label: `Pre-Tax
+Profit`,             base: 0,                          value: pre_tax,           isTotal: true,  isPositive: pre_tax >= 0 },
+  ];
+
+  // Chart.js waterfall: use stacked bars where one dataset is transparent (the float)
+  // Dataset 1: transparent spacer (the base/float)
+  // Dataset 2: the actual bar (the value)
+  // Dataset 3: for negative movement bars — go down from base
+
+  const labels   = steps.map(s => s.label);
+  const spacers  = steps.map(s => s.isTotal ? 0 : (s.value >= 0 ? s.base : s.base + s.value));
+  const posVals  = steps.map(s => s.value >= 0 ? Math.abs(s.value) : 0);
+  const negVals  = steps.map(s => s.value < 0  ? Math.abs(s.value) : 0);
+
+  const NAVY     = '#1a3352';
+  const TEAL     = '#0e9f8e';
+  const RED      = '#c8102e';
+  const GOLD     = '#e8a630';
+
+  // Colour logic per step
+  const posColors = steps.map(s => s.isTotal ? (s.isPositive ? NAVY : RED) : TEAL);
+  const negColors = steps.map(() => RED);
+
+  chartWF_inst = new Chart(
+    document.getElementById('chartWaterfall').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Base (hidden)',
+          data: spacers,
+          backgroundColor: 'transparent',
+          borderColor: 'transparent',
+          stack: 'wf',
+          borderSkipped: false,
+        },
+        {
+          label: 'Increase / Subtotal',
+          data: posVals,
+          backgroundColor: posColors,
+          borderRadius: { topLeft:4, topRight:4, bottomLeft:0, bottomRight:0 },
+          stack: 'wf',
+          borderSkipped: false,
+        },
+        {
+          label: 'Decrease',
+          data: negVals,
+          backgroundColor: negColors,
+          borderRadius: { topLeft:4, topRight:4, bottomLeft:0, bottomRight:0 },
+          stack: 'wf',
+          borderSkipped: false,
+        },
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: {
+            filter: item => item.text !== 'Base (hidden)',
+            font: { family: 'DM Sans', size: 11 },
+            boxWidth: 12,
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              if (ctx.dataset.label === 'Base (hidden)') return null;
+              const step = steps[ctx.dataIndex];
+              return ' ' + step.label.replace('\n',' ') + ': ' + fmt(step.value);
+            },
+            // Show running total in footer
+            footer: items => {
+              const idx = items[0]?.dataIndex;
+              if (idx == null) return '';
+              const step = steps[idx];
+              if (step.isTotal) return 'Subtotal: ' + fmt(step.value);
+              const running = step.base + step.value;
+              return 'Running total: ' + fmt(running);
+            }
+          }
+        },
+        // Connector lines between bars
+        annotation: { annotations: {} }
+      },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { font: { family: 'DM Sans', size: 10 }, maxRotation: 0 },
+          grid: { display: false }
+        },
+        y: {
+          stacked: true,
+          ticks: { font: { family: 'DM Mono', size: 10 }, callback: v => fmt(v, true) },
+          grid: { color: '#f1f5f9' }
+        }
+      }
+    }
+  });
+
+  // Draw connector lines between bars using the chart's draw hook
+  chartWF_inst._wfSteps = steps;
+  const origDraw = Chart.registry.plugins.get('afterDraw') || null;
+  chartWF_inst.options.plugins.afterDraw = null;
+
+  // Use a custom plugin inline for connector lines
+  chartWF_inst.connectorPlugin = {
+    id: 'connectors',
+    afterDraw(chart) {
+      const { ctx, data, chartArea, scales } = chart;
+      const xScale = scales.x;
+      const yScale = scales.y;
+      const steps  = chart._wfSteps;
+      if (!steps) return;
+
+      ctx.save();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth   = 1;
+      ctx.setLineDash([4, 3]);
+
+      for (let i = 0; i < steps.length - 1; i++) {
+        const curr = steps[i];
+        const next = steps[i + 1];
+        if (next.isTotal) continue; // don't draw into subtotals
+
+        const endVal    = curr.isTotal ? curr.value : curr.base + curr.value;
+        const xLeft     = xScale.getPixelForValue(i)   + xScale.getPixelForValue(0) * 0.0 + (xScale.width / data.labels.length) * 0.42;
+        const xRight    = xScale.getPixelForValue(i+1) - (xScale.width / data.labels.length) * 0.42;
+        const y         = yScale.getPixelForValue(endVal);
+
+        ctx.beginPath();
+        ctx.moveTo(xLeft,  y);
+        ctx.lineTo(xRight, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  };
+  Chart.register(chartWF_inst.connectorPlugin);
+}
+
+</script>
+</body>
+</html>
